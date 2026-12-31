@@ -5,6 +5,10 @@ import secrets
 import string
 from app.database import engine
 from app.models import Base
+from sqlalchemy.orm import Session
+from fastapi import Depends
+from app.database import get_db
+from app.models import URL
 
 
 app = FastAPI(
@@ -12,9 +16,6 @@ app = FastAPI(
     version="1.0.0"
 )
 Base.metadata.create_all(bind=engine)
-
-# Temporary storage for URL mappings
-url_store = {}
 
 
 # Request schema
@@ -30,7 +31,7 @@ class URLResponse(BaseModel):
 
 
 # Generate a unique short code
-def generate_short_code():
+def generate_short_code(db: Session):
     characters = string.ascii_letters + string.digits
 
     while True:
@@ -38,9 +39,12 @@ def generate_short_code():
             secrets.choice(characters) for _ in range(7)
         )
 
-        if short_code not in url_store:
-            return short_code
+        existing_url = db.query(URL).filter(
+            URL.short_code == short_code
+        ).first()
 
+        if not existing_url:
+            return short_code
 
 # Create shortened URL
 @app.post(
@@ -48,13 +52,20 @@ def generate_short_code():
     response_model=URLResponse,
     status_code=status.HTTP_201_CREATED
 )
-def shorten_url(payload: URLRequest, request: Request):
+def shorten_url(payload: URLRequest, request: Request, db: Session = Depends(get_db)):
 
     original_url = str(payload.url)
 
-    short_code = generate_short_code()
+    short_code = generate_short_code(db)
 
-    url_store[short_code] = original_url
+    db_url = URL(
+        original_url = original_url,
+        short_code = short_code
+    )
+
+    db.add(db_url)
+    db.commit()
+    db.refresh(db_url)
 
     short_url = str(request.base_url) + short_code
 
@@ -67,17 +78,16 @@ def shorten_url(payload: URLRequest, request: Request):
 
 # Redirect to original URL
 @app.get("/{short_code}")
-def redirect_url(short_code: str):
+def redirect_url(short_code: str, db: Session = Depends(get_db)):
 
-    if short_code not in url_store:
+    db_url = db.query(URL).filter(URL.short_code == short_code).first()
+    if not db_url:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Short URL not found"
         )
 
-    original_url = url_store[short_code]
-
     return RedirectResponse(
-        url=original_url,
+        url=db_url.original_url,
         status_code=status.HTTP_307_TEMPORARY_REDIRECT
     )
