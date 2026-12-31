@@ -87,6 +87,9 @@ def redirect_url(short_code: str, db: Session = Depends(get_db)):
             detail="Short URL not found"
         )
 
+    db_url.clicks += 1
+    db.commit()
+    
     return RedirectResponse(
         url=db_url.original_url,
         status_code=status.HTTP_307_TEMPORARY_REDIRECT
