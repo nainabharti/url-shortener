@@ -3,13 +3,15 @@ from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, HttpUrl
 import secrets
 import string
+from app.database import engine
+from app.models import Base
 
 
 app = FastAPI(
     title="URL Shortener API",
     version="1.0.0"
 )
-
+Base.metadata.create_all(bind=engine)
 
 # Temporary storage for URL mappings
 url_store = {}
