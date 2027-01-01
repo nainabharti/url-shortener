@@ -9,6 +9,9 @@ from sqlalchemy.orm import Session
 from fastapi import Depends
 from app.database import get_db
 from app.models import URL
+from typing import Optional
+from pydantic import field_validator
+import re
 
 
 app = FastAPI(
@@ -21,7 +24,15 @@ Base.metadata.create_all(bind=engine)
 # Request schema
 class URLRequest(BaseModel):
     url: HttpUrl
+    custom_alias: Optional[str] = None
 
+    @field_validator("custom_alias")
+    @classmethod
+    def validate_custom_alias(cls, value):
+        if value is not None:
+            if not re.fullmatch(r"^[a-zA-Z0-9_-]+$", value):
+                raise ValueError("Custom alias can only contain letters, numbers, hyphens, and underscores")
+        return value
 
 # Response schema
 class URLResponse(BaseModel):
@@ -56,7 +67,20 @@ def shorten_url(payload: URLRequest, request: Request, db: Session = Depends(get
 
     original_url = str(payload.url)
 
-    short_code = generate_short_code(db)
+    if payload.custom_alias:
+        existing_url = db.query(URL).filter(
+            URL.short_code == payload.custom_alias
+        ).first()
+
+        if existing_url:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Custom alias already exists"
+            )
+
+        short_code = payload.custom_alias
+    else:
+        short_code = generate_short_code(db)
 
     db_url = URL(
         original_url = original_url,
